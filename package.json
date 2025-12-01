@@ -9,12 +9,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^7.3.5",
+    "@mui/material": "^7.3.5",
+    "comlink": "^4.4.1",
+    "nanoid": "^5.0.7",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "zustand": "^4.5.5",
-    "use-debounce": "^10.0.4",
-    "comlink": "^4.4.1",
-    "nanoid": "^5.0.7"
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@types/react": "^18.2.79",

@@ -1,32 +1,59 @@
-// QuestionList.tsx
-import { useSurveyStore } from "./store";
+import { useEffect, useState } from 'react';
+import { 
+  List, 
+  ListItem, 
+  ListItemButton, 
+  ListItemText, 
+  Button, 
+  Typography, 
+  Box 
+} from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
+import { actions, surveyState$ } from './store';
+import type { Question } from './store';
 
-export function QuestionList({ questions, selectedId, onSelect }: any) {
-  const icons: any = {
-    text: "✍️",
-    multiple_choice: "🔘",
-    checkbox: "☑️",
-    dropdown: "▼",
-    rating: "⭐",
-  };
+export function QuestionList() {
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sub = surveyState$.subscribe(state => {
+      setQuestions(state.questions);
+      setSelectedId(state.selectedId);
+    });
+    return () => sub.unsubscribe();
+  }, []);
 
   return (
-    <div className="space-y-2">
-      {questions.map((q: any) => (
-        <div
-          key={q.id}
-          onClick={() => onSelect(q.id)}
-          className={`p-3 rounded-lg cursor-pointer flex items-center gap-3 transition ${
-            selectedId === q.id ? "bg-blue-100 border-2 border-blue-500" : "bg-gray-50 hover:bg-gray-100 border-2 border-transparent"
-          }`}
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Typography variant="h6" gutterBottom>
+          Questions
+        </Typography>
+        <Button 
+          variant="contained" 
+          startIcon={<AddIcon />} 
+          fullWidth
+          onClick={() => actions.addQuestion()}
         >
-          <span>{icons[q.type]}</span>
-          <div>
-            <div className="font-medium">{q.title || "Untitled"}</div>
-            <div className="text-xs text-gray-500 capitalize">{q.type.replace("_", " ")}</div>
-          </div>
-        </div>
-      ))}
-    </div>
+          Add Question
+        </Button>
+      </Box>
+      <List sx={{ flex: 1, overflow: 'auto' }}>
+        {questions.map((q) => (
+          <ListItem key={q.id} disablePadding>
+            <ListItemButton 
+              selected={selectedId === q.id}
+              onClick={() => actions.selectQuestion(q.id)}
+            >
+              <ListItemText 
+                primary={q.title || "Untitled Question"} 
+                secondary={q.type}
+              />
+            </ListItemButton>
+          </ListItem>
+        ))}
+      </List>
+    </Box>
   );
 }

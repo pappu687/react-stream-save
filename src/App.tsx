@@ -1,63 +1,118 @@
-// App.tsx
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Box, CssBaseline, ThemeProvider, createTheme, CircularProgress, Typography } from "@mui/material";
 import { QuestionList } from "./QuestionList";
 import { QuestionRenderer } from "./QuestionRenderer";
 import { PropertyPanel } from "./PropertyPanel";
-import { useSurveyStore } from "./store";
-import * as worker from "comlink";
-import { useEffect } from "react";
+import { pollingStream$ } from "./store";
 
-// Web Worker for saving (off main thread)
-const saveWorker = new Worker(new URL("./saveWorker.ts", import.meta.url));
-const workerApi = worker.wrap(saveWorker);
+// Material UI Theme
+const theme = createTheme({
+  palette: {
+    mode: 'light',
+    primary: {
+      main: '#1976d2',
+    },
+    background: {
+      default: '#f5f5f5',
+    },
+  },
+});
 
 export default function App() {
-  const { questions, selectedId, selectQuestion, addQuestion } = useSurveyStore();
   const [isSaving, setIsSaving] = useState(false);
 
-  // Listen to save events from worker
   useEffect(() => {
-    workerApi.onSaveStart(() => setIsSaving(true));
-    workerApi.onSaveComplete(() => setIsSaving(false));
+    // Subscribe to RxJS polling stream
+    const subscription = pollingStream$.subscribe(async (batch) => {
+      if (!batch || batch.length === 0) return;
+      
+      setIsSaving(true);
+      
+      console.log('🌐 Sending to server...');
+      console.log('📦 Batch details:');
+      batch.forEach((question, index) => {
+        console.log(`\n📝 Question #${index + 1}:`);
+        console.log(`   ID: ${question.id}`);
+        console.log(`   Type: ${question.type}`);
+        console.log(`   Title: ${question.title}`);
+        console.log(`   Required: ${question.required}`);
+        
+        // Log type-specific attributes
+        if (question.type === 'text') {
+          console.log(`   Placeholder: ${question.placeholder}`);
+          if (question.maxLength) console.log(`   Max Length: ${question.maxLength}`);
+        } else if (['multiple_choice', 'checkbox', 'dropdown'].includes(question.type)) {
+          console.log(`   Options: [${(question as any).options?.join(', ')}]`);
+          console.log(`   Allow Other: ${(question as any).allowOther}`);
+        } else if (question.type === 'rating') {
+          console.log(`   Scale: ${(question as any).scale}`);
+          if ((question as any).labels) {
+            console.log(`   Labels: Low="${(question as any).labels.low}", High="${(question as any).labels.high}"`);
+          }
+        }
+      });
+      
+      // Simulate server request
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      
+      console.log(`✅ Server saved ${batch.length} question(s) successfully`);
+      console.log('='.repeat(60) + '\n');
+      
+      setIsSaving(false);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   return (
-    <div className="flex h-screen bg-gray-50">
-      {/* Left: Question List */}
-      <div className="w-80 border-r bg-white p-4 overflow-y-auto">
-        <h2 className="text-xl font-bold mb-4">Questions</h2>
-        <button
-          onClick={addQuestion}
-          className="mb-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
-          + Add Question
-        </button>
-        <QuestionList questions={questions} selectedId={selectedId} onSelect={selectQuestion} />
-      </div>
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+        {/* Header / Status Bar */}
+        <Box sx={{ 
+          px: 3, 
+          py: 1, 
+          bgcolor: 'white', 
+          borderBottom: 1, 
+          borderColor: 'divider',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          height: 50
+        }}>
+          <Typography variant="subtitle2" color="text.secondary">
+            RxJS Survey Editor
+          </Typography>
+          {isSaving && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <CircularProgress size={16} />
+              <Typography variant="caption" color="primary">
+                Saving changes...
+              </Typography>
+            </Box>
+          )}
+        </Box>
 
-      {/* Middle: Question Editor */}
-      <div className="flex-1 p-8 bg-gray-100 overflow-y-auto">
-        {selectedId ? (
-          <QuestionRenderer questionId={selectedId} />
-        ) : (
-          <div className="text-gray-500 text-center mt-20">Select a question to edit</div>
-        )}
-      </div>
+        {/* Main 3-Column Layout */}
+        <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+          {/* Left: Question List */}
+          <Box sx={{ width: '25%', height: '100%', borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+            <QuestionList />
+          </Box>
 
-      {/* Right: Properties */}
-      <div className="w-96 border-l bg-white p-6 overflow-y-auto">
-        {selectedId ? (
-          <>
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-semibold">Properties</h3>
-              {isSaving && <span className="text-sm text-green-600">Saving...</span>}
-            </div>
-            <PropertyPanel questionId={selectedId} />
-          </>
-        ) : (
-          <div className="text-gray-400">No question selected</div>
-        )}
-      </div>
-    </div>
+          {/* Middle: Renderer */}
+          <Box sx={{ width: '50%', height: '100%', overflow: 'hidden', bgcolor: 'background.default' }}>
+            <QuestionRenderer />
+          </Box>
+
+          {/* Right: Properties */}
+          <Box sx={{ width: '25%', height: '100%', borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+            <PropertyPanel />
+          </Box>
+        </Box>
+      </Box>
+    </ThemeProvider>
   );
 }

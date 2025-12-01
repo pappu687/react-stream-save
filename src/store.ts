@@ -1,43 +1,40 @@
-// store.ts (Zustand store with autosave queue)
-import { create } from "zustand";
-import { nanoid } from "nanoid";
-import { useDebouncedCallback } from "use-debounce";
+// store.ts (RxJS Store with Polling)
+import { BehaviorSubject, Subject, interval } from 'rxjs';
+import { map, filter, tap } from 'rxjs/operators';
+import { nanoid } from 'nanoid';
 
-type QuestionType = "text" | "multiple_choice" | "checkbox" | "dropdown" | "rating";
+export type QuestionType = "text" | "multiple_choice" | "checkbox" | "dropdown" | "rating";
 
-interface BaseQuestion {
+export interface BaseQuestion {
   id: string;
   type: QuestionType;
   title: string;
   required: boolean;
 }
 
-interface TextQuestion extends BaseQuestion {
+export interface TextQuestion extends BaseQuestion {
   type: "text";
   placeholder: string;
   maxLength?: number;
 }
 
-interface MultipleChoiceQuestion extends BaseQuestion {
+export interface MultipleChoiceQuestion extends BaseQuestion {
   type: "multiple_choice" | "checkbox" | "dropdown";
   options: string[];
   allowOther?: boolean;
 }
 
-interface RatingQuestion extends BaseQuestion {
+export interface RatingQuestion extends BaseQuestion {
   type: "rating";
   scale: 5 | 7 | 10;
   labels?: { low: string; high: string };
 }
 
-type Question = TextQuestion | MultipleChoiceQuestion | RatingQuestion;
+export type Question = TextQuestion | MultipleChoiceQuestion | RatingQuestion;
 
 interface SurveyState {
   questions: Question[];
   selectedId: string | null;
-  selectQuestion: (id: string) => void;
-  addQuestion: () => void;
-  updateQuestion: (id: string, updates: Partial<Question>) => void;
 }
 
 const initialQuestions: Question[] = [
@@ -48,62 +45,100 @@ const initialQuestions: Question[] = [
   { id: "5", type: "rating", title: "How satisfied are you?", required: true, scale: 5, labels: { low: "Not at all", high: "Very" } },
 ];
 
-export const useSurveyStore = create<SurveyState>((set, get) => {
-  // Debounced save trigger
-  const triggerSave = useDebouncedCallback(
-    async (changedQuestion: Question) => {
-      // This runs on main thread briefly, but actual HTTP is offloaded
-      const workerApi = (window as any).workerApi;
-      if (workerApi) {
-        await workerApi.queueSave(changedQuestion);
-      } else {
-        // Fallback: simulate save
-        await fakeApiSave(changedQuestion);
-      }
-    },
-    800 // debounce
-  );
-
-  return {
-    questions: initialQuestions,
-    selectedId: initialQuestions[0].id,
-
-    selectQuestion: (id: string) => set({ selectedId: id }),
-
-    addQuestion: () =>
-      set((state) => ({
-        questions: [
-          ...state.questions,
-          {
-            id: nanoid(),
-            type: "text",
-            title: "New Question",
-            required: false,
-            placeholder: "",
-          },
-        ],
-        selectedId: state.questions[state.questions.length - 1].id,
-      })),
-
-    updateQuestion: (id: string, updates: Partial<Question>) => {
-      set((state) => {
-        const updated = state.questions.map((q) =>
-          q.id === id ? { ...q, ...updates } : q
-        );
-
-        const changedQuestion = updated.find((q) => q.id === id)!;
-        triggerSave(changedQuestion); // Auto-save debounced
-
-        return { questions: updated };
-      });
-    },
-  };
+// State Subjects
+const state$ = new BehaviorSubject<SurveyState>({
+  questions: initialQuestions,
+  selectedId: initialQuestions[0].id,
 });
 
-// Fake API
-async function fakeApiSave(question: Question) {
-  return new Promise((resolve) => setTimeout(() => {
-    console.log("Saved to server:", question.title);
-    resolve(true);
-  }, 1000));
-}
+// Track dirty (changed) questions
+const dirtyQuestions = new Map<string, Question>();
+
+// Stream for individual changes (keystroke level) - for internal tracking
+const changes$ = new Subject<Question>();
+
+// Subscribe to changes to track dirty questions
+changes$.subscribe(question => {
+  dirtyQuestions.set(question.id, question);
+  console.log(`📝 Store: Question "${question.title}" marked as dirty. Total dirty: ${dirtyQuestions.size}`);
+});
+
+// RxJS Polling Stream - emits every 5 seconds with dirty questions
+let pollCount = 0;
+export const pollingStream$ = interval(5000).pipe(
+  tap(() => {
+    pollCount++;
+    const timestamp = new Date().toLocaleTimeString();
+    console.log('\n' + '🔔'.repeat(30));
+    console.log(`⏰ RxJS POLL #${pollCount} at ${timestamp}`);
+    console.log('🔔'.repeat(30));
+  }),
+  map(() => {
+    // Get all dirty questions
+    const batch = Array.from(dirtyQuestions.values());
+    
+    if (batch.length === 0) {
+      console.log('📭 No changes to send');
+      console.log('='.repeat(60) + '\n');
+      return null;
+    }
+    
+    // Clear dirty questions
+    dirtyQuestions.clear();
+    
+    console.log(`📦 RxJS Stream: Emitting ${batch.length} changed question(s):`);
+    batch.forEach((q, i) => {
+      console.log(`   ${i + 1}. ${q.type} - "${q.title}" (ID: ${q.id})`);
+    });
+    console.log('='.repeat(60) + '\n');
+    
+    return batch;
+  }),
+  filter(batch => batch !== null) // Only emit when there are changes
+);
+
+// Actions
+export const actions = {
+  selectQuestion: (id: string) => {
+    state$.next({ ...state$.value, selectedId: id });
+  },
+
+  addQuestion: () => {
+    const newQuestion: TextQuestion = {
+      id: nanoid(),
+      type: "text",
+      title: "New Question",
+      required: false,
+      placeholder: "",
+    };
+    const current = state$.value;
+    state$.next({
+      questions: [...current.questions, newQuestion as Question],
+      selectedId: newQuestion.id,
+    });
+    // Emit change for the new question immediately
+    changes$.next(newQuestion);
+  },
+
+  updateQuestion: (id: string, updates: Partial<Question>) => {
+    const current = state$.value;
+    const updatedQuestions = current.questions.map((q) =>
+      q.id === id ? ({ ...q, ...updates } as Question) : q
+    );
+    
+    state$.next({ ...current, questions: updatedQuestions });
+
+    // Find and emit the changed question to the stream
+    const changedQuestion = updatedQuestions.find(q => q.id === id);
+    if (changedQuestion) {
+      console.log(`� Store: Question "${changedQuestion.title}" marked as dirty. Total dirty: ${dirtyQuestions.size + 1}`);
+      changes$.next(changedQuestion);
+    }
+  },
+  
+  // Helper to get current state snapshot
+  getState: () => state$.value,
+};
+
+// Expose state as observable
+export const surveyState$ = state$.asObservable();

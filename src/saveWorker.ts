@@ -1,48 +1,93 @@
-// saveWorker.ts (Web Worker)
+// saveWorker.ts (Web Worker with RxJS Polling)
+import { interval } from 'rxjs';
 import * as Comlink from "comlink";
 
-const pending: any[] = [];
-let isSaving = false;
+// Store for accumulated changes (Map to keep only latest version of each question)
+const pendingChanges = new Map<string, any>();
+let pollCount = 0;
 
-async function queueSave(question: any) {
-  pending.push(question);
-
-  if (isSaving) return;
-  isSaving = true;
-
-  // Notify UI
-  Comlink.expose.onSaveStart?.();
-
-  while (pending.length > 0) {
-    const batch = pending.splice(0, 10); // batch 10
-    await saveBatch(batch);
-    await new Promise((r) => setTimeout(r, 300)); // rate limit
+// Polling mechanism - check every 5 seconds
+interval(5000).subscribe(async () => {
+  pollCount++;
+  const timestamp = new Date().toLocaleTimeString();
+  
+  console.log('\n' + '🔔'.repeat(30));
+  console.log(`⏰ POLL #${pollCount} at ${timestamp}`);
+  console.log('🔔'.repeat(30));
+  
+  if (pendingChanges.size === 0) {
+    console.log('📭 No changes to send');
+    console.log('='.repeat(60) + '\n');
+    return;
   }
+  
+  // Get all pending changes
+  const batch = Array.from(pendingChanges.values());
+  
+  // Clear the pending changes
+  pendingChanges.clear();
+  
+  // Notify start of save
+  if (onSaveStartCallback) onSaveStartCallback();
+  
+  console.log(`� Sending ${batch.length} changed question(s) to server:`);
+  console.log('='.repeat(60));
+  
+  batch.forEach((question, index) => {
+    console.log(`\n📝 Question #${index + 1}:`);
+    console.log(`   ID: ${question.id}`);
+    console.log(`   Type: ${question.type}`);
+    console.log(`   Title: ${question.title}`);
+    console.log(`   Required: ${question.required}`);
+    
+    // Log type-specific attributes
+    if (question.type === 'text') {
+      console.log(`   Placeholder: ${question.placeholder}`);
+      if (question.maxLength) console.log(`   Max Length: ${question.maxLength}`);
+    } else if (['multiple_choice', 'checkbox', 'dropdown'].includes(question.type)) {
+      console.log(`   Options: [${question.options?.join(', ')}]`);
+      console.log(`   Allow Other: ${question.allowOther}`);
+    } else if (question.type === 'rating') {
+      console.log(`   Scale: ${question.scale}`);
+      if (question.labels) {
+        console.log(`   Labels: Low="${question.labels.low}", High="${question.labels.high}"`);
+      }
+    }
+  });
+  
+  console.log('\n' + '='.repeat(60));
+  console.log('🌐 Sending to server...');
+  
+  // Simulate network delay and saving
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  
+  console.log(`✅ Server saved ${batch.length} question(s) successfully`);
+  console.log('='.repeat(60) + '\n');
+  
+  if (onSaveCompleteCallback) onSaveCompleteCallback();
+});
 
-  isSaving = false;
-  Comlink.expose.onSaveComplete?.();
+let onSaveStartCallback: (() => void) | null = null;
+let onSaveCompleteCallback: (() => void) | null = null;
+
+function queueSave(question: any) {
+  // Store the latest version of this question
+  pendingChanges.set(question.id, question);
+  console.log(`📥 Worker: Queued change for question "${question.title}" (ID: ${question.id}). Pending: ${pendingChanges.size}`);
 }
 
-async function saveBatch(batch: any[]) {
-  // Simulate network delay
-  await new Promise((r) => setTimeout(r, 800 + Math.random() * 700));
-  console.log("Worker saved batch:", batch.map((q: any) => q.id));
+function onSaveStart(callback: () => void) {
+  onSaveStartCallback = callback;
+}
+
+function onSaveComplete(callback: () => void) {
+  onSaveCompleteCallback = callback;
 }
 
 const api = {
   queueSave,
-  onSaveStart: () => {},
-  onSaveComplete: () => {},
+  onSaveStart,
+  onSaveComplete,
 };
 
 Comlink.expose(api);
-
-// In vite/react: expose via window in App.tsx
-declare global {
-  interface Window {
-    workerApi: any;
-  }
-}
-
-// In App.tsx, after worker creation:
-window.workerApi = workerApi;

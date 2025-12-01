@@ -1,75 +1,146 @@
-// QuestionRenderer.tsx
-import { useSurveyStore } from "./store";
+import { useEffect, useState } from 'react';
+import { 
+  Box, 
+  Typography, 
+  TextField, 
+  Paper, 
+  Radio, 
+  RadioGroup, 
+  FormControlLabel, 
+  Checkbox, 
+  Select, 
+  MenuItem, 
+  Rating,
+  FormControl,
+  InputLabel
+} from '@mui/material';
+import { actions, surveyState$ } from './store';
+import type { Question } from './store';
 
-const renderers: any = {
-  text: (q: any) => <input type="text" placeholder={q.placeholder} className="w-full p-4 border rounded-lg" readOnly />,
-  multiple_choice: (q: any) => (
-    <div className="space-y-3">
-      {q.options.map((opt: string, i: number) => (
-        <label key={i} className="flex items-center gap-3">
-          <input type="radio" name={q.id} disabled />
-          <span>{opt}</span>
-        </label>
-      ))}
-      {q.allowOther && <label className="flex items-center gap-3"><input type="radio" disabled /> Other</label>}
-    </div>
-  ),
-  checkbox: (q: any) => (
-    <div className="space-y-3">
-      {q.options.map((opt: string, i: number) => (
-        <label key={i} className="flex items-center gap-3">
-          <input type="checkbox" disabled />
-          <span>{opt}</span>
-        </label>
-      ))}
-    </div>
-  ),
-  dropdown: (q: any) => (
-    <select className="w-full p-4 border rounded-lg">
-      <option>Select...</option>
-      {q.options.map((opt: string, i: number) => (
-        <option key={i}>{opt}</option>
-      ))}
-    </select>
-  ),
-  rating: (q: any) => (
-    <div className="flex gap-4 justify-center">
-      {Array.from({ length: q.scale }, (_, i) => (
-        <button key={i} className="text-4xl">★</button>
-      ))}
-      {q.labels && (
-        <div className="text-sm text-gray-600 w-full flex justify-between">
-          <span>{q.labels.low}</span>
-          <span>{q.labels.high}</span>
-        </div>
-      )}
-    </div>
-  ),
-};
+export function QuestionRenderer() {
+  const [question, setQuestion] = useState<Question | null>(null);
 
-export function QuestionRenderer({ questionId }: { questionId: string }) {
-  const { questions, updateQuestion } = useSurveyStore();
-  const question = questions.find((q: any) => q.id === questionId);
+  useEffect(() => {
+    const sub = surveyState$.subscribe(state => {
+      const q = state.questions.find(q => q.id === state.selectedId);
+      setQuestion(q || null);
+    });
+    return () => sub.unsubscribe();
+  }, []);
 
-  if (!question) return null;
+  if (!question) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'text.secondary' }}>
+        <Typography>Select a question to edit</Typography>
+      </Box>
+    );
+  }
+
+  const renderContent = () => {
+    switch (question.type) {
+      case 'text':
+        return (
+          <TextField 
+            fullWidth 
+            placeholder={question.placeholder} 
+            disabled 
+            variant="outlined"
+          />
+        );
+      
+      case 'multiple_choice':
+        return (
+          <RadioGroup>
+            {question.options.map((opt, i) => (
+              <FormControlLabel 
+                key={i} 
+                value={opt} 
+                control={<Radio disabled />} 
+                label={opt} 
+              />
+            ))}
+            {question.allowOther && (
+              <FormControlLabel 
+                value="other" 
+                control={<Radio disabled />} 
+                label="Other" 
+              />
+            )}
+          </RadioGroup>
+        );
+
+      case 'checkbox':
+        return (
+          <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+            {question.options.map((opt, i) => (
+              <FormControlLabel 
+                key={i} 
+                control={<Checkbox disabled />} 
+                label={opt} 
+              />
+            ))}
+          </Box>
+        );
+
+      case 'dropdown':
+        return (
+          <FormControl fullWidth>
+            <InputLabel>Select...</InputLabel>
+            <Select disabled label="Select..." value="">
+              {question.options.map((opt, i) => (
+                <MenuItem key={i} value={opt}>{opt}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        );
+
+      case 'rating':
+        return (
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+            <Rating max={question.scale} readOnly size="large" />
+            {question.labels && (
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                <Typography variant="caption">{question.labels.low}</Typography>
+                <Typography variant="caption">{question.labels.high}</Typography>
+              </Box>
+            )}
+          </Box>
+        );
+
+      default:
+        return null;
+    }
+  };
 
   return (
-    <div className="max-w-2xl mx-auto bg-white p-10 rounded-xl shadow-lg">
-      <input
-        value={question.title}
-        onChange={(e) => updateQuestion(questionId, { title: e.target.value })}
-        className="text-2xl font-bold w-full mb-6 border-b-2 border-gray-300 focus:border-blue-500 outline-none"
-        placeholder="Question title"
-      />
-      <div className="mt-8">{renderers[question.type](question)}</div>
-      <label className="flex items-center gap-3 mt-8">
-        <input
-          type="checkbox"
-          checked={question.required}
-          onChange={(e) => updateQuestion(questionId, { required: e.target.checked })}
+    <Box sx={{ p: 4, height: '100%', overflow: 'auto' }}>
+      <Paper elevation={3} sx={{ p: 4, maxWidth: 800, mx: 'auto' }}>
+        <TextField
+          fullWidth
+          variant="standard"
+          value={question.title}
+          onChange={(e) => actions.updateQuestion(question.id, { title: e.target.value })}
+          placeholder="Question Title"
+          InputProps={{
+            style: { fontSize: '1.5rem', fontWeight: 500 }
+          }}
+          sx={{ mb: 4 }}
         />
-        <span>Required</span>
-      </label>
-    </div>
+        
+        <Box sx={{ mb: 4 }}>
+          {renderContent()}
+        </Box>
+
+        <FormControlLabel
+          control={
+            <Checkbox 
+              checked={question.required} 
+              onChange={(e) => actions.updateQuestion(question.id, { required: e.target.checked })}
+            />
+          }
+          label="Required"
+        />
+      </Paper>
+    </Box>
   );
 }

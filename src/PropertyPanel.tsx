@@ -1,120 +1,149 @@
-// PropertyPanel.tsx
-import { useSurveyStore } from './store';
+import { useEffect, useState } from 'react';
+import { 
+  Box, 
+  TextField, 
+  FormControlLabel, 
+  Switch, 
+  Typography, 
+  Select, 
+  MenuItem, 
+  FormControl, 
+  InputLabel,
+  Divider,
+  Chip
+} from '@mui/material';
+import { actions, surveyState$ } from './store';
+import type { Question } from './store';
 
-export function PropertyPanel({ questionId }: { questionId: string }) {
-  const { questions, updateQuestion } = useSurveyStore();
-  const question = questions.find((q: any) => q.id === questionId);
+export function PropertyPanel() {
+  const [question, setQuestion] = useState<Question | null>(null);
 
-  if (!question) return null;
+  useEffect(() => {
+    const sub = surveyState$.subscribe(state => {
+      const q = state.questions.find(q => q.id === state.selectedId);
+      setQuestion(q || null);
+    });
+    return () => sub.unsubscribe();
+  }, []);
+
+  if (!question) {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', color: 'text.secondary' }}>
+        <Typography>No question selected</Typography>
+      </Box>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {question.type === 'text' && (
-        <>
-          <div>
-            <label className="block text-sm font-medium mb-1">
-              Placeholder
-            </label>
-            <input
-              value={(question as any).placeholder || ''}
-              onChange={(e) =>
-                updateQuestion(questionId, { placeholder: e.target.value })
-              }
-              className="w-full px-3 py-2 border rounded-lg"
+    <Box sx={{ p: 3, height: '100%', overflow: 'auto' }}>
+      <Typography variant="h6" gutterBottom>Properties</Typography>
+      
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <TextField
+          label="Question Title"
+          fullWidth
+          value={question.title}
+          onChange={(e) => actions.updateQuestion(question.id, { title: e.target.value })}
+        />
+
+        <FormControlLabel
+          control={
+            <Switch
+              checked={question.required}
+              onChange={(e) => actions.updateQuestion(question.id, { required: e.target.checked })}
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Max Length</label>
-            <input
+          }
+          label="Required"
+        />
+
+        <Divider />
+
+        {question.type === 'text' && (
+          <>
+            <TextField
+              label="Placeholder"
+              fullWidth
+              value={question.placeholder}
+              onChange={(e) => actions.updateQuestion(question.id, { placeholder: e.target.value })}
+            />
+            <TextField
+              label="Max Length"
               type="number"
-              value={(question as any).maxLength || ''}
-              onChange={(e) =>
-                updateQuestion(questionId, {
-                  maxLength: e.target.value ? +e.target.value : undefined,
-                })
-              }
-              className="w-full px-3 py-2 border rounded-lg"
+              fullWidth
+              value={question.maxLength || ''}
+              onChange={(e) => actions.updateQuestion(question.id, { maxLength: e.target.value ? +e.target.value : undefined })}
             />
-          </div>
-        </>
-      )}
+          </>
+        )}
 
-      {(question.type === 'multiple_choice' ||
-        question.type === 'checkbox' ||
-        question.type === 'dropdown') && (
-        <>
-          <div>
-            <label className="block text-sm font-medium mb-1">
-              Options (one per line)
-            </label>
-            <textarea
+        {(question.type === 'multiple_choice' || question.type === 'checkbox' || question.type === 'dropdown') && (
+          <>
+            <TextField
+              label="Options (one per line)"
+              multiline
+              rows={4}
+              fullWidth
               value={question.options.join('\n')}
-              onChange={(e) =>
-                updateQuestion(questionId, {
-                  options: e.target.value.split('\n').filter(Boolean),
-                })
-              }
-              rows={6}
-              className="w-full px-3 py-2 border rounded-lg font-mono text-sm"
+              onChange={(e) => actions.updateQuestion(question.id, { 
+                options: e.target.value.split('\n')
+              })}
             />
-          </div>
-          {question.type === 'multiple_choice' && (
-            <label className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                checked={!!question.allowOther}
-                onChange={(e) =>
-                  updateQuestion(questionId, { allowOther: e.target.checked })
-                }
-              />
-              <span>Allow "Other"</span>
-            </label>
-          )}
-        </>
-      )}
+            
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+              {question.options.map((opt, i) => (
+                <Chip key={i} label={opt} size="small" />
+              ))}
+            </Box>
 
-      {question.type === 'rating' && (
-        <>
-          <div>
-            <label className="block text-sm font-medium mb-1">Scale</label>
-            <select
-              value={question.scale}
-              onChange={(e) =>
-                updateQuestion(questionId, { scale: +e.target.value as any })
-              }
-              className="w-full px-3 py-2 border rounded-lg"
-            >
-              <option value={5}>1–5</option>
-              <option value={7}>1–7</option>
-              <option value={10}>1–10</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Low Label</label>
-            <input
+            {question.type === 'multiple_choice' && (
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={!!question.allowOther}
+                    onChange={(e) => actions.updateQuestion(question.id, { allowOther: e.target.checked })}
+                  />
+                }
+                label="Allow 'Other' option"
+              />
+            )}
+          </>
+        )}
+
+        {question.type === 'rating' && (
+          <>
+            <FormControl fullWidth>
+              <InputLabel>Scale</InputLabel>
+              <Select
+                value={question.scale}
+                label="Scale"
+                onChange={(e) => actions.updateQuestion(question.id, { scale: +e.target.value as any })}
+              >
+                <MenuItem value={5}>1 - 5</MenuItem>
+                <MenuItem value={7}>1 - 7</MenuItem>
+                <MenuItem value={10}>1 - 10</MenuItem>
+              </Select>
+            </FormControl>
+            
+            <TextField
+              label="Low Label"
+              fullWidth
               value={question.labels?.low || ''}
-              onChange={(e) =>
-                updateQuestion(questionId, {
-                  labels: { ...(question.labels || {}), low: e.target.value },
-                })
-              }
-              className="w-full px-3 py-2 border rounded-lg"
+              onChange={(e) => actions.updateQuestion(question.id, { 
+                labels: { ...(question.labels || { high: '' }), low: e.target.value } 
+              })}
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">High Label</label>
-            <input
+            
+            <TextField
+              label="High Label"
+              fullWidth
               value={question.labels?.high || ''}
-              onChange={(e) =>
-                updateQuestion(questionId, {
-                  labels: { ...(question.labels || {}), high: e.target.value },
-                })
-              }
-              className="w-full px-3 py-2 border rounded-lg"
+              onChange={(e) => actions.updateQuestion(question.id, { 
+                labels: { ...(question.labels || { low: '' }), high: e.target.value } 
+              })}
             />
-          </div>
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </Box>
+    </Box>
   );
 }
